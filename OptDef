@@ -1,0 +1,196 @@
+oilà un “zygote d’IA” minimaliste qui s’auto‑développe :
+
+Démarre avec 1 seul paramètre (modèle 
+𝑦
+^
+=
+𝑤
+1
+⋅
+𝜙
+1
+(
+𝑥
+)
+y
+^
+	​
+
+=w
+1
+	​
+
+⋅ϕ
+1
+	​
+
+(x) avec 
+𝜙
+1
+(
+𝑥
+)
+=
+𝑥
+ϕ
+1
+	​
+
+(x)=x).
+
+S’auto‑améliore par (1+1)-ES (mutation/sélection) avec auto‑adaptation du pas (règle du 1/5).
+
+S’auto‑développe en ajoutant des paramètres seulement si la perf stagne (croissance progressive des features : biais, 
+𝑥
+2
+x
+2
+, 
+sin
+⁡
+𝑥
+sinx, …).
+
+Intervention humaine minimale : tu poses l’objectif (fitness), le reste se fait seul.
+
+Code Python (autonome)
+import math, random
+
+class MinimalEvolver:
+    """
+    Zygote d'IA minimal :
+      - démarre avec 1 paramètre (phi(x)=x)
+      - apprend via (1+1)-ES avec auto-adaptation du pas (1/5 rule)
+      - grandit (ajoute 1 paramètre) si la perf stagne
+    """
+
+    def __init__(self, feature_lib=None, seed=0, target_mse=1e-3, max_params=8):
+        random.seed(seed)
+        # Bibliothèque de features (ordre = "programme de développement")
+        self.feature_lib = feature_lib or [
+            lambda x: x,                   # 1) zygote: un seul poids sur x
+            lambda x: 1.0,                # 2) biais
+            lambda x: x*x,                # 3) x^2
+            lambda x: math.sin(x),        # 4) sin(x)
+            lambda x: math.cos(x),        # 5) cos(x)
+            lambda x: x**3,               # 6) x^3
+            lambda x: math.sin(2*x),      # 7) sin(2x)
+            lambda x: max(0.0, x),        # 8) ReLU(x)
+            lambda x: math.exp(-x*x),     # 9) gaussienne
+        ]
+        self.active = 1                  # commence à 1 param
+        self.w = [0.0] * self.active
+        self.sigma = 0.1                 # pas de mutation (s'auto-adapte)
+        self.target_mse = target_mse
+        self.max_params = max_params
+
+    def _features(self, x):
+        return [f(x) for f in self.feature_lib[:self.active]]
+
+    def predict(self, x):
+        phi = self._features(x)
+        return sum(wi*pi for wi,pi in zip(self.w, phi))
+
+    def mse(self, xs, ys):
+        n = len(xs)
+        return sum((self.predict(x)-y)**2 for x,y in zip(xs,ys))/n
+
+    def fit(self, xs, ys, max_iters=5000, patience=300, log=False):
+        best_mse = self.mse(xs, ys)
+        no_improve = 0
+        success = 0
+        window = 50  # fenêtre d'adaptation du pas
+        for it in range(1, max_iters+1):
+            # mutation
+            cand = [wi + random.gauss(0.0, self.sigma) for wi in self.w]
+            old_w = self.w
+            self.w = cand
+            m = self.mse(xs, ys)
+
+            if m < best_mse:             # sélection (1+1)-ES
+                best_mse = m
+                success += 1
+                no_improve = 0
+            else:
+                self.w = old_w
+                no_improve += 1
+
+            # auto-adaptation du pas (règle du 1/5)
+            if it % window == 0:
+                rate = success / window
+                self.sigma *= 1.5 if rate > 0.2 else (1/1.5)
+                success = 0
+
+            # règle de croissance (auto-développement)
+            if no_improve >= patience and self.active < min(self.max_params, len(self.feature_lib)):
+                self.active += 1
+                self.w = self.w + [0.0]  # nouveau paramètre
+                no_improve = 0
+                if log:
+                    print(f"[grow] params -> {self.active}, sigma={self.sigma:.3g}, mse={best_mse:.3g}")
+
+            if log and it % 500 == 0:
+                print(f"iter={it}, mse={best_mse:.4g}, params={self.active}, sigma={self.sigma:.3g}")
+            if best_mse <= self.target_mse:
+                break
+        return best_mse
+
+# --- Démo sur une tâche non linéaire inconnue du modèle ---
+random.seed(42)
+xs = [random.uniform(-2.5, 2.5) for _ in range(512)]
+def ground_truth(x):
+    return 3.2*x - 1.5 + 0.5*math.sin(3*x)  # "monde réel" modérément non linéaire
+ys = [ground_truth(x) for x in xs]
+
+ev = MinimalEvolver(seed=1, target_mse=1e-3, max_params=6)
+final_mse = ev.fit(xs, ys, max_iters=8000, patience=300, log=True)
+
+print("\nFinal:")
+print("params:", ev.active)
+print("weights:", [round(w,4) for w in ev.w])
+print("sigma:", round(ev.sigma,4))
+print("mse:", round(final_mse,6))
+
+# Test rapide
+test = [i/10 for i in range(-25, 26)]
+preds = [ev.predict(x) for x in test]
+print("samples:", [round(preds[i],3) for i in (0,10,25,40,50)])
+
+
+Ce que ça démontre
+
+On part vraiment d’1 paramètre.
+
+Si ça n’apprend pas assez, le système ajoute un seul nouveau paramètre (et ainsi de suite) jusqu’à atteindre l’objectif — auto‑développement.
+
+Le pas de mutation se régule seul (pas besoin de tuner à la main).
+
+Paramètres essentiels (réductibles au minimum)
+
+Objectif/fitness (tu dois le définir, ex. MSE, score de contrôle, profit…).
+
+Graine aléatoire (reproductibilité).
+
+Règle de croissance (patience par défaut, mais on peut aussi déclencher si la variance de fitness chute).
+
+Tout le reste s’auto‑adapte (pas de mutation) ou est gelé (bibliothèque de features = “ADN”).
+
+Liens utiles
+
+(1+1)-ES & règle du 1/5 : Rechenberg/Schwefel, Evolution Strategies (intro claire sur Wikipedia).
+
+NEAT (réseaux qui grandissent structurellement) : Stanley & Miikkulainen (2002).
+
+AutoML‑Zero (algos ML découverts depuis primitives) : Real et al., 2020 (arXiv).
+
+Challenge & alternatives
+
+Challenge : la “bibliothèque de features” est fixée (biais potentiel).
+
+Alternatives :
+
+NEAT pour faire croître la topologie (neurones/liaisons) sans choisir de features.
+
+AutoML‑Zero pour apprendre l’algorithme d’apprentissage lui‑même (plus ambitieux).
+
+Bandits/Meta‑ES pour adapter automatiquement la règle de croissance plutôt qu’un simple patience.
