@@ -1,0 +1,30 @@
+#Option A — Automate cellulaire (Wolfram)
+
+#Zygote: une seule cellule “vivante” au centre.
+#Paramètre unique: rule ∈ [0..255] (ex. 110 → dynamique riche).
+#Croissance spatiale ~exponentielle du front.
+
+# Elementary Cellular Automaton (rule-only)
+def elem_ca(rule=110, steps=40, width=161):
+    rule_bits = [(rule >> i) & 1 for i in range(8)]
+    # zygote: une seule cellule vivante
+    row = [0]*((width-1)//2) + [1] + [0]*((width-1)//2)
+    grid = [row[:]]
+    for _ in range(steps-1):
+        nxt = []
+        for i in range(width):
+            l = grid[-1][(i-1) % width]
+            c = grid[-1][i]
+            r = grid[-1][(i+1) % width]
+            idx = (l<<2) | (c<<1) | r
+            nxt.append(rule_bits[idx])
+        grid.append(nxt)
+    for r in grid:
+        print("".join("█" if x else " " for x in r))
+
+# Exemple:
+elem_ca(rule=110, steps=40, width=121)
+
+
+#Essentiel: 1 paramètre (rule).
+#Remarque: règle 110 est Turing-complet → complexité “organique”
