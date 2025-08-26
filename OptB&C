@@ -1,0 +1,71 @@
+Option B — L-system (plante fractale)
+
+Zygote: axiome “F”.
+Paramètre unique: n (nombre d’itérations) ; la longueur et le nombre de branches explosent ~exponentiellement.
+
+# L-system: axiom + fixed rules; single parameter n controls growth
+def lsystem(n=5, axiom="F", rules={"F":"F[+F]F[-F]F"}):
+    s = axiom
+    for _ in range(n):  # n = paramètre de développement
+        s = "".join(rules.get(ch, ch) for ch in s)
+    return s
+
+# Optionnel: rendu ASCII simplifié (pas d'angles, juste structure)
+def render_ascii(seq, indent=0):
+    stack = []
+    i = 0
+    while i < len(seq):
+        ch = seq[i]
+        if ch == "F":
+            print(" " * indent + "F")
+        elif ch == "[":
+            stack.append(indent)
+            indent += 2
+        elif ch == "]":
+            indent = stack.pop()
+        i += 1
+
+seq = lsystem(n=5)
+render_ascii(seq)
+
+
+Essentiels: si tu acceptes >1 paramètre minimalistes → n (croissance), angle de rotation θ (géométrie), règles (F→...).
+En gardant les règles fixes et θ par défaut, seul n pilote la “morphogenèse”.
+
+Option C — Processus de division (type population cellulaire)
+
+Zygote: une cellule.
+Paramètre unique: 
+𝑅
+R (taux de reproduction moyen par pas). Attendu ~ 
+∝
+𝑅
+𝑡
+∝R
+t
+.
+
+import random
+
+def cell_population(steps=15, R=1.8, stochastic=True):
+    pop = 1  # zygote
+    history = [pop]
+    for _ in range(steps):
+        if stochastic:
+            # Chaque cellule fait des "enfants" ~ Poisson(R)
+            new_cells = sum(random.poisson(lam=R) if hasattr(random, "poisson")
+                            else sum(1 for _ in range(int(R)))*pop for _ in range(1))  # fallback naïf
+            # fallback simple sans Poisson: approx déterministe + jitter
+            new_cells = int(pop*R + random.uniform(-R/4, R/4))
+        else:
+            new_cells = int(pop * R)
+        pop = max(0, pop + new_cells)
+        history.append(pop)
+    return history
+
+print(cell_population(steps=12, R=2.0, stochastic=False))  # croissance ~exponentielle
+
+
+Essentiel: 1 paramètre 
+𝑅
+R. Tu obtiens une dynamique “explosive” façon divisions cellulaires.
