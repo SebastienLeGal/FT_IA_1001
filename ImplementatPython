@@ -1,0 +1,82 @@
+import math
+import random
+
+# -----------------------
+# ADN MATHÉMATIQUE FIXE
+# -----------------------
+FEATURES = [
+    lambda x: x,              # zygote : 1 paramètre
+    lambda x: 1.0,            # biais
+    lambda x: x*x,
+    lambda x: math.sin(x),
+    lambda x: math.cos(x),
+    lambda x: x**3
+]
+
+# -----------------------
+# IA MINIMALE AUTO-ÉVOLUTIVE
+# -----------------------
+class ZygoteAI:
+    def __init__(self):
+        self.n = 1                            # nb paramètres actifs
+        self.theta = [0.0]                   # paramètres
+        self.sigma = 0.1                     # pas (auto-adapté)
+        self.best_score = float("inf")
+        self.stagnation = 0
+
+    def predict(self, x):
+        return sum(
+            self.theta[i] * FEATURES[i](x)
+            for i in range(self.n)
+        )
+
+    def fitness(self, xs, ys):
+        return sum((self.predict(x)-y)**2 for x,y in zip(xs,ys)) / len(xs)
+
+    def step(self, xs, ys):
+        candidate = [
+            w + random.gauss(0, self.sigma)
+            for w in self.theta
+        ]
+
+        old_theta = self.theta
+        self.theta = candidate
+        score = self.fitness(xs, ys)
+
+        if score < self.best_score:
+            self.best_score = score
+            self.stagnation = 0
+        else:
+            self.theta = old_theta
+            self.stagnation += 1
+
+        # auto-développement structurel
+        if self.stagnation > 200 and self.n < len(FEATURES):
+            self.n += 1
+            self.theta.append(0.0)
+            self.stagnation = 0
+            print(f"[grow] paramètres -> {self.n}")
+
+# -----------------------
+# ENVIRONNEMENT INCONNU
+# -----------------------
+def ground_truth(x):
+    return 2.5*x - 1.2 + 0.4*math.sin(3*x)
+
+xs = [random.uniform(-2, 2) for _ in range(400)]
+ys = [ground_truth(x) for x in xs]
+
+# -----------------------
+# LANCEMENT
+# -----------------------
+ai = ZygoteAI()
+
+for i in range(3000):
+    ai.step(xs, ys)
+    if i % 500 == 0:
+        print(f"iter={i}, mse={ai.best_score:.4f}, params={ai.n}")
+
+print("\nFinal:")
+print("Paramètres actifs :", ai.n)
+print("Theta :", [round(t,3) for t in ai.theta])
+print("MSE :", round(ai.best_score, 5))
