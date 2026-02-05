@@ -1,0 +1,108 @@
+import math, random
+
+FEATURES = [
+    lambda x: x,
+    lambda x: 1.0,
+    lambda x: x*x,
+    lambda x: math.sin(x),
+    lambda x: math.cos(x),
+    lambda x: x**3
+]
+
+def mse(pred, y):
+    return sum((a-b)**2 for a,b in zip(pred,y))/len(y)
+
+class Zygote:
+    def __init__(self, seed=0):
+        random.seed(seed)
+        self.n = 1
+        self.theta = [0.0]
+
+    def predict(self, x):
+        return sum(self.theta[i]*FEATURES[i](x) for i in range(self.n))
+
+    def grow(self):
+        if self.n < len(FEATURES):
+            self.n += 1
+            self.theta.append(0.0)
+
+def improve_theta(zygote, xs, ys, sigma, grow_patience, iters=800):
+    """(1+1)-ES sur theta avec un seuil de croissance."""
+    best = float("inf")
+    stagn = 0
+    for _ in range(iters):
+        cand = [w + random.gauss(0, sigma) for w in zygote.theta]
+        old = zygote.theta
+        zygote.theta = cand
+        pred = [zygote.predict(x) for x in xs]
+        score = mse(pred, ys)
+        if score < best:
+            best = score
+            stagn = 0
+        else:
+            zygote.theta = old
+            stagn += 1
+        if stagn >= grow_patience:
+            zygote.grow()
+            stagn = 0
+    return best
+
+def meta_score(zygote, xs_val, ys_val, lam):
+    """MDL-like : erreur + lambda * complexité."""
+    pred = [zygote.predict(x) for x in xs_val]
+    err = mse(pred, ys_val)
+    complexity = sum(w*w for w in zygote.theta) + 0.1*zygote.n
+    return err + lam*complexity
+
+def evolve_meta(xs_tr, ys_tr, xs_val, ys_val, steps=40, seed=0):
+    random.seed(seed)
+
+    # psi = (lam, sigma, grow_patience)
+    psi = [1e-3, 0.1, 200]
+    psi_sigma = [5e-4, 0.05, 60]  # amplitude de mutation meta (peut aussi s'auto-adapter)
+
+    best_meta = float("inf")
+    best_psi = psi[:]
+
+    for s in range(steps):
+        # candidat meta
+        cand = [
+            max(0.0, psi[0] + random.gauss(0, psi_sigma[0])),             # lam >= 0
+            max(1e-6, psi[1] + random.gauss(0, psi_sigma[1])),            # sigma > 0
+            max(20, int(psi[2] + random.gauss(0, psi_sigma[2])))          # patience >= 20
+        ]
+
+        # évalue cand : on ré-entraine un zygote depuis (presque) zéro
+        z = Zygote(seed=s)  # diversité
+        improve_theta(z, xs_tr, ys_tr, sigma=cand[1], grow_patience=cand[2], iters=900)
+        m = meta_score(z, xs_val, ys_val, lam=cand[0])
+
+        if m < best_meta:
+            best_meta = m
+            best_psi = cand
+            psi = cand  # sélection
+        # sinon: on garde l'ancien psi
+
+        if s % 5 == 0:
+            print(f"step={s}, best_meta={best_meta:.5f}, psi(lam,sigma,pat)={best_psi}")
+
+    return best_psi, best_meta
+
+# --- Démo ---
+random.seed(42)
+xs = [random.uniform(-2,2) for _ in range(600)]
+def f(x): return 2.5*x - 1.2 + 0.4*math.sin(3*x)
+ys = [f(x) for x in xs]
+
+# split train/val
+xs_tr, ys_tr = xs[:450], ys[:450]
+xs_val, ys_val = xs[450:], ys[450:]
+
+psi, bestm = evolve_meta(xs_tr, ys_tr, xs_val, ys_val, steps=30, seed=1)
+print("\nBest meta-psi:", psi, "meta_score:", round(bestm,6))
+
+# entraîne le zygote final avec le psi trouvé
+final = Zygote(seed=999)
+improve_theta(final, xs_tr, ys_tr, sigma=psi[1], grow_patience=psi[2], iters=2000)
+print("final params:", final.n, "theta:", [round(t,3) for t in final.theta],
+      "val_mdl:", round(meta_score(final, xs_val, ys_val, psi[0]),6))
